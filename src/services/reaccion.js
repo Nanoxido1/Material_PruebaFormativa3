@@ -59,10 +59,16 @@ export async function quitarReaccion(reaccionId) {
 }
 
 // GET /comments/:commentId/reactions → devuelve { counts, reactions } de un
-// comentario. el detalle sirve para saber si el usuario ya reaccionó a él
+// comentario. el detalle sirve para saber si el usuario ya reaccionó a él.
+// va con token porque los comentarios de muros privados dan 401 sin él
 export async function obtenerReaccionesComentario(comentarioId) {
   const respuesta = await fetch(
     `${API_URL}/comments/${comentarioId}/reactions`,
+    {
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem('token')}`,
+      },
+    },
   )
   const datos = await respuesta.json()
 

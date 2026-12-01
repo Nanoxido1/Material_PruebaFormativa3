@@ -387,6 +387,10 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
         ),
       )
     } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
       // cursor inválido → recargar los comentarios desde el principio
       if (e.status === 400 || e.status === 404) {
         try {

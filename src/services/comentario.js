@@ -1,12 +1,17 @@
 const API_URL = import.meta.env.VITE_API_URL
 
 // GET /posts/:postId/comments?limit=3&cursor=... → devuelve { comments, nextCursor }
-// cursor = id del último comentario cargado; sin cursor trae la primera página
+// cursor = id del último comentario cargado; sin cursor trae la primera página.
+// va con token porque los posts de muros privados dan 401 sin él
 export async function obtenerComentarios(postId, cursor) {
   let url = `${API_URL}/posts/${postId}/comments?limit=3`
   if (cursor) url += `&cursor=${cursor}`
 
-  const respuesta = await fetch(url)
+  const respuesta = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem('token')}`,
+    },
+  })
   const datos = await respuesta.json()
 
   if (!respuesta.ok) {
