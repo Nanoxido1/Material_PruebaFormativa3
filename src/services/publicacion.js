@@ -18,6 +18,32 @@ export async function obtenerPublicaciones(cursor) {
   return datos
 }
 
+// GET /posts/mine?limit=10&cursor=... → los posts PÚBLICOS que escribí
+// (wall siempre null; los de muros privados no vienen aquí).
+// cada post trae todos sus comentarios y reactionsDetail (quién
+// reaccionó), así que no hace falta pedir nada más. requiere token.
+export async function obtenerMisPublicaciones(cursor) {
+  let url = `${API_URL}/posts/mine?limit=10`
+  if (cursor) url += `&cursor=${cursor}`
+
+  const respuesta = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem('token')}`,
+    },
+  })
+  const datos = await respuesta.json()
+
+  if (!respuesta.ok) {
+    const error = new Error(
+      datos.error || 'No se pudieron obtener tus publicaciones',
+    )
+    error.status = respuesta.status
+    throw error
+  }
+
+  return datos
+}
+
 // POST /posts → crea una publicación y devuelve el post creado
 export async function crearPublicacion(publicacion) {
   const token = localStorage.getItem('token')

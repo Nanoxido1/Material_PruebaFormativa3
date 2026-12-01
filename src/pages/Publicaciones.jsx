@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePostStream } from '../hooks/usePostStream'
 import { crearComentario, obtenerComentarios } from '../services/comentario'
-import { crearPublicacion, obtenerPublicaciones } from '../services/publicacion'
+import { obtenerPostsMuro } from '../services/mural'
+import {
+  crearPublicacion,
+  obtenerMisPublicaciones,
+  obtenerPublicaciones,
+} from '../services/publicacion'
 import {
   crearReaccion,
   crearReaccionComentario,
@@ -97,7 +102,34 @@ async function conMisReaccionesComentarios(comentarios, usuarioId) {
   )
 }
 
-function Publicaciones({ usuario, alExpirarSesion }) {
+// enriquece los posts de GET /posts/mine: ya traen reactionsDetail y
+// TODOS los comentarios, así que miReaccion del post sale del detalle
+// sin fetch extra; los comentarios se enriquecen igual que en el feed
+// para saber si ya reaccioné a cada uno
+async function conMisPublicacionesEnriquecidos(posts, usuarioId) {
+  return Promise.all(
+    posts.map(async (p) => {
+      const mia = (p.reactionsDetail || []).find(
+        (r) => r.user?.id === usuarioId,
+      )
+      return {
+        ...p,
+        miReaccion: mia ? { id: mia.id, type: mia.type } : null,
+        comments: await conMisReaccionesComentarios(
+          p.comments || [],
+          usuarioId,
+        ),
+      }
+    }),
+  )
+}
+
+// componente del feed reusable en tres contextos:
+// - sin props extra    → mural global (público de la clase)
+// - muro={wall}        → posts de ese muro privado (página de detalle)
+// - misPublicaciones   → solo los posts públicos que YO escribí
+//                        (posts/mine devuelve wall siempre null)
+function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
   const [publicaciones, setPublicaciones] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
@@ -131,9 +163,27 @@ function Publicaciones({ usuario, alExpirarSesion }) {
   const [, setTick] = useState(0)
 
   // canal de tiempo real: cada evento actualiza el feed sin polling.
+  // el canal depende del contexto: global (incluye "mis publicaciones",
+  // que solo muestra posts del mural global) o un muro puntual.
   // si el socket se reconecta tras una caída, se recarga la vista
   // porque pudieron perderse eventos mientras estuvo desconectado
-  usePostStream(aplicarEventoStream, reintentar)
+  usePostStream(aplicarEventoStream, reintentar, { muroId: muro?.id })
+
+  // fuente del feed según el contexto en que se usa el componente
+  function obtenerPagina(cursor) {
+    if (muro) return obtenerPostsMuro(muro.id, cursor)
+    if (misPublicaciones) return obtenerMisPublicaciones(cursor)
+    return obtenerPublicaciones(cursor)
+  }
+
+  // posts/mine ya trae los comentarios y el detalle de reacciones:
+  // se enriquece desde ahí; el resto de fuentes pide el detalle por post
+  function enriquecerPosts(posts) {
+    if (misPublicaciones) {
+      return conMisPublicacionesEnriquecidos(posts, usuario?.id)
+    }
+    return conMisReacciones(posts, usuario?.id)
+  }
 
   // carga inicial: trae la primera página del feed.
   // cada post ya incluye una vista previa de comentarios y commentsCount,
@@ -143,8 +193,8 @@ function Publicaciones({ usuario, alExpirarSesion }) {
 
     async function cargarPublicaciones() {
       try {
-        const datos = await obtenerPublicaciones()
-        const postsConReaccion = await conMisReacciones(datos.posts, usuario?.id)
+        const datos = await obtenerPagina()
+        const postsConReaccion = await enriquecerPosts(datos.posts)
         if (!activa) return
         setPublicaciones(postsConReaccion)
         setNextCursor(datos.nextCursor)
@@ -160,7 +210,8 @@ function Publicaciones({ usuario, alExpirarSesion }) {
     return () => {
       activa = false
     }
-  }, [intento, usuario?.id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intento, usuario?.id, muro?.id, misPublicaciones])
 
   // cada 60 segundos actualiza el tick → re-render → se recalculan
   // los "hace X minutos" (la unidad mínima que mostramos es el minuto)
@@ -197,6 +248,8 @@ function Publicaciones({ usuario, alExpirarSesion }) {
   function aplicarEventoStream(msg) {
     switch (msg.type) {
       case 'post:new':
+        // en "mis publicaciones" solo entran posts escritos por mí
+        if (misPublicaciones && msg.post.author?.id !== usuario?.id) break
         // deduplicar por id: si el post lo creé yo, ya entró con el refetch
         setPublicaciones((actuales) =>
           actuales.some((p) => p.id === msg.post.id)
@@ -283,8 +336,8 @@ function Publicaciones({ usuario, alExpirarSesion }) {
     setErrorCargarMas('')
 
     try {
-      const datos = await obtenerPublicaciones(nextCursor)
-      const postsNuevos = await conMisReacciones(datos.posts, usuario?.id)
+      const datos = await obtenerPagina(nextCursor)
+      const postsNuevos = await enriquecerPosts(datos.posts)
       setPublicaciones((actuales) => [...actuales, ...postsNuevos])
       setNextCursor(datos.nextCursor)
     } catch (e) {
@@ -576,9 +629,11 @@ function Publicaciones({ usuario, alExpirarSesion }) {
     setErrorCreacion('')
 
     try {
+      // con wallId el post queda dentro del muro; sin él va al mural global
       await crearPublicacion({
         title: tituloLimpio,
         content: contenidoLimpio,
+        wallId: muro?.id,
       })
 
       setTitulo('')
@@ -650,26 +705,33 @@ function Publicaciones({ usuario, alExpirarSesion }) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <header className="flex flex-col gap-3 border-b border-neutral-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-semibold tracking-wide text-cft-naranja uppercase">
-            Comunidad de la clase
-          </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-cft-carbon">
-            Mural CFT
-          </h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            Ideas, preguntas y recursos compartidos por tus compañeros.
-          </p>
-        </div>
-        {!cargando && !error && (
-          <span className="inline-flex w-fit items-center self-start rounded-full bg-cft-durazno/20 px-3 py-1 text-sm font-medium text-cft-naranja sm:self-end">
-            {publicaciones.length}{' '}
-            {publicaciones.length === 1 ? 'publicación' : 'publicaciones'}
-          </span>
-        )}
-      </header>
+      {/* el encabezado propio solo aparece en el mural global; dentro de un
+          muro o de "mis publicaciones" la página contenedora pone el suyo */}
+      {!muro && !misPublicaciones && (
+        <header className="flex flex-col gap-3 border-b border-neutral-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold tracking-wide text-cft-naranja uppercase">
+              Comunidad de la clase
+            </p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight text-cft-carbon">
+              Mural CFT
+            </h1>
+            <p className="mt-1 text-sm text-neutral-500">
+              Ideas, preguntas y recursos compartidos por tus compañeros.
+            </p>
+          </div>
+          {!cargando && !error && (
+            <span className="inline-flex w-fit items-center self-start rounded-full bg-cft-durazno/20 px-3 py-1 text-sm font-medium text-cft-naranja sm:self-end">
+              {publicaciones.length}{' '}
+              {publicaciones.length === 1 ? 'publicación' : 'publicaciones'}
+            </span>
+          )}
+        </header>
+      )}
 
+      {/* composer: publica en el contexto actual — dentro de un muro va
+          con wallId; en global y en "mis publicaciones" va al mural global
+          como atajo rápido para publicar */}
       <button
         type="button"
         onClick={abrirModal}
@@ -679,7 +741,9 @@ function Publicaciones({ usuario, alExpirarSesion }) {
           {inicialAutor(usuario?.name)}
         </span>
         <span className="min-w-0 flex-1 truncate rounded-full bg-neutral-100 px-4 py-2.5 text-sm text-neutral-500 transition-colors hover:bg-neutral-200">
-          Escribe que piensas o lo que necesitas. Busca apoyo.
+          {muro
+            ? 'Escribe algo para este muro…'
+            : 'Escribe que piensas o lo que necesitas. Busca apoyo.'}
         </span>
       </button>
 
@@ -743,10 +807,14 @@ function Publicaciones({ usuario, alExpirarSesion }) {
             </svg>
           </div>
           <p className="mt-4 font-semibold text-cft-carbon">
-            Aún no hay publicaciones
+            {misPublicaciones
+              ? 'Aún no has publicado nada'
+              : 'Aún no hay publicaciones'}
           </p>
           <p className="mt-1 text-sm text-neutral-500">
-            Cuando tus compañeros compartan algo, aparecerá aquí.
+            {misPublicaciones
+              ? 'Lo que escribas en el mural global aparecerá aquí.'
+              : 'Cuando tus compañeros compartan algo, aparecerá aquí.'}
           </p>
         </div>
       )}
@@ -781,6 +849,8 @@ function Publicaciones({ usuario, alExpirarSesion }) {
                       {fechaPublicacion(publicacion.createdAt)}
                     </time>
                   </div>
+                  {/* en "mis publicaciones" todo viene del mural global
+                      (wall siempre null): no hace falta badge de origen */}
                 </div>
 
                 <div className="mt-5">

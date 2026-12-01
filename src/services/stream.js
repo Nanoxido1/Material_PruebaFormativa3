@@ -15,6 +15,8 @@ let conectadoAntes = false
 let temporizadorReconexion = null
 const oyentesMensaje = new Set()
 const oyentesReconexion = new Set()
+// eventos de muros privados: un Set de oyentes por cada wallId
+const oyentesMuro = new Map()
 
 function abrirSocket() {
   const token = localStorage.getItem('token')
@@ -43,6 +45,12 @@ function abrirSocket() {
     // el servidor exige responder a sus ping (~30s) o corta la conexión
     if (mensaje.type === 'ping') {
       socket.send(JSON.stringify({ type: 'pong' }))
+      return
+    }
+
+    // eventos de muro (scope 'wall'): van solo a quien suscribió ese wallId
+    if (mensaje.wallId) {
+      oyentesMuro.get(mensaje.wallId)?.forEach((aviso) => aviso(mensaje))
       return
     }
 
@@ -92,3 +100,19 @@ export function suscribirseReconexion(aviso) {
   oyentesReconexion.add(aviso)
   return () => oyentesReconexion.delete(aviso)
 }
+
+// suscribe a los eventos de UN muro privado (los que traen ese wallId)
+export function suscribirseMensajesMuro(muroId, aviso) {
+  let set = oyentesMuro.get(muroId)
+  if (!set) {
+    set = new Set()
+    oyentesMuro.set(muroId, set)
+  }
+  set.add(aviso)
+  return () => {
+    set.delete(aviso)
+    if (set.size === 0) oyentesMuro.delete(muroId)
+  }
+}
+
+

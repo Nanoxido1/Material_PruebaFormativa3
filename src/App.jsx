@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import Acceso from './pages/Acceso'
+import MiMural from './pages/MiMural'
 import MisCompaneros from './pages/MisCompaneros'
+import Mural from './pages/Mural'
 import Publicaciones from './pages/Publicaciones'
 import { conectarStream, desconectarStream } from './services/stream'
 
@@ -81,6 +83,23 @@ function App() {
                 </svg>
                 Mural CFT
               </NavLink>
+              <NavLink to="/mi-mural" className={linkNav}>
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={1.8}
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M3.75 4.5h16.5v15H3.75zM3.75 9.75h16.5M3.75 15h16.5M9 4.5v5.25M15 9.75V15M8.25 15v4.5M14.25 15v4.5"
+                  />
+                </svg>
+                Mi mural
+              </NavLink>
               <NavLink to="/mis-companeros" className={linkNav}>
                 <svg
                   className="h-4 w-4"
@@ -141,6 +160,18 @@ function App() {
               path="/"
               element={
                 <Publicaciones usuario={usuario} alExpirarSesion={salir} />
+              }
+            />
+            <Route
+              path="/mi-mural"
+              element={
+                <MiMural usuario={usuario} alExpirarSesion={salir} />
+              }
+            />
+            <Route
+              path="/mi-mural/:id"
+              element={
+                <Mural usuario={usuario} alExpirarSesion={salir} />
               }
             />
             <Route path="/mis-companeros" element={<MisCompaneros />} />
