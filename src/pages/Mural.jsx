@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { obtenerMuro } from '../services/mural'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import ModalConfirmar from '../components/ModalConfirmar'
+import {
+  mostrarMuro,
+  obtenerMuro,
+  ocultarMuro,
+  quitarMiembro,
+  salirDeMuro,
+} from '../services/mural'
 import Publicaciones from './Publicaciones'
 
 // owner y members pueden venir como ids u objetos {id,name}
@@ -43,10 +50,16 @@ async function copiarCodigo(codigo, alCambiarCopiado) {
 
 function Mural({ usuario, alExpirarSesion }) {
   const { id } = useParams()
+  const navegar = useNavigate()
   const [muro, setMuro] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [copiado, setCopiado] = useState(false)
+  // acciones de administración: ocultar/mostrar, salir, quitar miembro
+  const [accionEnviando, setAccionEnviando] = useState(false)
+  const [errorAccion, setErrorAccion] = useState('')
+  // { tipo: 'salir' } o { tipo: 'quitar', miembro: {id, name} }
+  const [confirmacion, setConfirmacion] = useState(null)
 
   useEffect(() => {
     let activa = true
@@ -80,6 +93,59 @@ function Mural({ usuario, alExpirarSesion }) {
   }, [id, alExpirarSesion])
 
   const miembros = muro?.members || []
+  const soyDueno = idDe(muro?.owner) === usuario?.id
+  const soyMiembro = miembros.some((m) => idDe(m) === usuario?.id)
+
+  // ocultar/mostrar: solo el dueño. la api devuelve el wall completo
+  // con hidden actualizado → se mergea al estado sin recargar
+  async function alternarOculto() {
+    if (accionEnviando) return
+    setAccionEnviando(true)
+    setErrorAccion('')
+    try {
+      const actualizado = muro.hidden
+        ? await mostrarMuro(muro.id)
+        : await ocultarMuro(muro.id)
+      setMuro((m) => ({ ...m, ...actualizado }))
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErrorAccion(e.message)
+    } finally {
+      setAccionEnviando(false)
+    }
+  }
+
+  // confirma salir del muro o quitar a un miembro (según el modal abierto)
+  async function confirmarAccionMuro() {
+    if (!confirmacion || accionEnviando) return
+    setAccionEnviando(true)
+    setErrorAccion('')
+    try {
+      if (confirmacion.tipo === 'salir') {
+        await salirDeMuro(muro.id)
+        // pierdo acceso al muro: vuelvo a la lista, que refetchea sola
+        navegar('/mi-mural')
+        return
+      }
+      const actualizado = await quitarMiembro(
+        muro.id,
+        confirmacion.miembro.id,
+      )
+      setMuro((m) => ({ ...m, ...actualizado }))
+      setConfirmacion(null)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErrorAccion(e.message)
+    } finally {
+      setAccionEnviando(false)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -172,25 +238,88 @@ function Mural({ usuario, alExpirarSesion }) {
                   {muro.name}
                 </h1>
               </div>
-              {muro.hidden && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-neutral-800/80 px-2.5 py-1 text-[11px] font-medium text-white">
-                  <svg
-                    className="h-3 w-3"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth={1.8}
-                    stroke="currentColor"
-                    aria-hidden="true"
+              {/* pila de acciones según el rol: el dueño puede
+                  ocultar/mostrar; un miembro normal puede salir */}
+              <div className="flex shrink-0 flex-col items-end gap-2">
+                {muro.hidden && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-neutral-800/80 px-2.5 py-1 text-[11px] font-medium text-white">
+                    <svg
+                      className="h-3 w-3"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.8}
+                      stroke="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
+                      />
+                    </svg>
+                    Oculto
+                  </span>
+                )}
+                {soyDueno && (
+                  <button
+                    type="button"
+                    disabled={accionEnviando}
+                    onClick={alternarOculto}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-neutral-600 shadow-sm ring-1 ring-neutral-200 transition-colors hover:bg-neutral-50 hover:text-cft-carbon disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
-                    />
-                  </svg>
-                  Oculto
-                </span>
-              )}
+                    <svg
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.8}
+                      stroke="currentColor"
+                      aria-hidden="true"
+                    >
+                      {muro.hidden ? (
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                        />
+                      ) : (
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
+                        />
+                      )}
+                    </svg>
+                    {muro.hidden ? 'Mostrar muro' : 'Ocultar muro'}
+                  </button>
+                )}
+                {!soyDueno && soyMiembro && (
+                  <button
+                    type="button"
+                    disabled={accionEnviando}
+                    onClick={() => {
+                      setErrorAccion('')
+                      setConfirmacion({ tipo: 'salir' })
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-red-600 shadow-sm ring-1 ring-red-200 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <svg
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.8}
+                      stroke="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+                      />
+                    </svg>
+                    Salir del muro
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid gap-6 border-t border-neutral-100 p-6 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -259,8 +388,9 @@ function Mural({ usuario, alExpirarSesion }) {
                   )}
                 </div>
 
-                {/* miembros: etiqueta de sección + avatares apilados
-                    (el dueño lleva estrella) */}
+                {/* miembros: chips con avatar y nombre. el dueño lleva
+                    badge; si soy dueño, cada otro miembro tiene × para
+                    quitarlo (con confirmación) */}
                 {miembros.length > 0 && (
                   <div>
                     <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
@@ -280,65 +410,76 @@ function Mural({ usuario, alExpirarSesion }) {
                       </svg>
                       Miembros · {miembros.length}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex -space-x-2">
-                        {miembros.slice(0, 8).map((miembro, indice) => {
-                          const esDueno =
-                            idDe(miembro) === idDe(muro.owner)
-                          const nombre = nombreDe(miembro) || 'Miembro'
-                          return (
-                            <span
-                              key={idDe(miembro) || indice}
-                              className="relative"
-                              title={
-                                esDueno ? `${nombre} (dueño)` : nombre
-                              }
-                            >
-                              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white ring-2 ring-white">
-                                {inicialDe(miembro)}
-                              </span>
-                              {/* estrella mini: marca al dueño del muro */}
-                              {esDueno && (
-                                <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-cft-naranja text-white ring-1 ring-white">
-                                  <svg
-                                    className="h-2 w-2"
-                                    fill="currentColor"
-                                    viewBox="0 0 24 24"
-                                    aria-hidden="true"
-                                  >
-                                    <path
-                                      fillRule="evenodd"
-                                      d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z"
-                                      clipRule="evenodd"
-                                    />
-                                  </svg>
-                                </span>
-                              )}
+                    <div className="flex flex-wrap gap-2">
+                      {miembros.map((miembro, indice) => {
+                        const esDueno = idDe(miembro) === idDe(muro.owner)
+                        const soyYo = idDe(miembro) === usuario?.id
+                        const nombre = nombreDe(miembro) || 'Miembro'
+                        return (
+                          <span
+                            key={idDe(miembro) || indice}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 py-1 pr-2.5 pl-1"
+                          >
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-[10px] font-bold text-white">
+                              {inicialDe(miembro)}
                             </span>
-                          )
-                        })}
-                      </div>
-                      {miembros.length > 8 && (
-                        <span className="text-xs font-medium text-neutral-500">
-                          +{miembros.length - 8} más
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">
-                        {miembros
-                          .map((m) => {
-                            const nombre = nombreDe(m) || 'Miembro'
-                            if (idDe(m) === idDe(muro.owner)) {
-                              return `${nombre} (dueño)`
-                            }
-                            if (idDe(m) === usuario?.id) {
-                              return `${nombre} (tú)`
-                            }
-                            return nombre
-                          })
-                          .join(', ')}
-                      </span>
+                            <span className="text-xs font-medium text-cft-carbon">
+                              {nombre}
+                              {soyYo ? ' (tú)' : ''}
+                            </span>
+                            {esDueno && (
+                              <span className="rounded-full bg-cft-durazno/40 px-1.5 py-0.5 text-[10px] font-semibold text-cft-naranja">
+                                Dueño
+                              </span>
+                            )}
+                            {/* el dueño puede quitar a cualquier miembro
+                                que no sea él mismo */}
+                            {soyDueno && !esDueno && (
+                              <button
+                                type="button"
+                                title={`Quitar a ${nombre}`}
+                                aria-label={`Quitar a ${nombre} del muro`}
+                                onClick={() => {
+                                  setErrorAccion('')
+                                  setConfirmacion({
+                                    tipo: 'quitar',
+                                    miembro: {
+                                      id: idDe(miembro),
+                                      name: nombre,
+                                    },
+                                  })
+                                }}
+                                className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-red-100 hover:text-red-600"
+                              >
+                                <svg
+                                  className="h-2.5 w-2.5"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  strokeWidth={2.5}
+                                  stroke="currentColor"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    d="m6 6 12 12M18 6 6 18"
+                                  />
+                                </svg>
+                              </button>
+                            )}
+                          </span>
+                        )
+                      })}
                     </div>
                   </div>
+                )}
+
+                {/* errores de acciones sin modal (ocultar/mostrar):
+                    los de salir/quitar se muestran dentro del modal */}
+                {errorAccion && !confirmacion && (
+                  <p role="alert" className="text-xs text-red-600">
+                    {errorAccion}
+                  </p>
                 )}
               </div>
 
@@ -408,6 +549,30 @@ function Mural({ usuario, alExpirarSesion }) {
             muro={muro}
           />
         </>
+      )}
+
+      {/* confirmación para salir del muro o quitar a un miembro;
+          el error del backend se muestra tal cual dentro del modal */}
+      {confirmacion && (
+        <ModalConfirmar
+          titulo={
+            confirmacion.tipo === 'salir'
+              ? 'Salir del muro'
+              : 'Quitar miembro'
+          }
+          mensaje={
+            confirmacion.tipo === 'salir'
+              ? `Perderás el acceso a "${muro.name}" y no podrás volver a entrar sin el código de invitación.`
+              : `${confirmacion.miembro.name} perderá el acceso al muro. Sus publicaciones y comentarios se conservan.`
+          }
+          textoConfirmar={
+            confirmacion.tipo === 'salir' ? 'Salir del muro' : 'Quitar'
+          }
+          enviando={accionEnviando}
+          error={errorAccion}
+          alCancelar={() => setConfirmacion(null)}
+          alConfirmar={confirmarAccionMuro}
+        />
       )}
     </div>
   )

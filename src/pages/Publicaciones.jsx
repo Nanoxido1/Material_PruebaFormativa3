@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import ModalConfirmar from '../components/ModalConfirmar'
 import { usePostStream } from '../hooks/usePostStream'
-import { crearComentario, obtenerComentarios } from '../services/comentario'
+import {
+  crearComentario,
+  editarComentario,
+  eliminarComentario,
+  obtenerComentarios,
+} from '../services/comentario'
 import { obtenerPostsMuro } from '../services/mural'
 import {
   crearPublicacion,
+  eliminarPublicacion,
   obtenerMisPublicaciones,
   obtenerPublicaciones,
 } from '../services/publicacion'
@@ -15,6 +22,9 @@ import {
   quitarReaccion,
   quitarReaccionComentario,
 } from '../services/reaccion'
+
+// ventana del backend para eliminar posts/comentarios propios
+const VENTANA_ELIMINAR = 5 * 60 * 1000
 
 const TIPOS_REACCION = [
   { tipo: 'like', emoji: '👍', nombre: 'Me gusta' },
@@ -153,6 +163,16 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
   const [reaccionesComentarioEnviando, setReaccionesComentarioEnviando] =
     useState({})
   const [erroresReaccionComentario, setErroresReaccionComentario] = useState({})
+  // confirmación única para eliminar post o comentario
+  // { tipo: 'post'|'comentario', postId, comentarioId? }
+  const [confirmacion, setConfirmacion] = useState(null)
+  const [accionEnviando, setAccionEnviando] = useState(false)
+  const [errorAccion, setErrorAccion] = useState('')
+  // edición de comentarios propios (sin límite de tiempo en el backend)
+  const [editandoComentario, setEditandoComentario] = useState(null)
+  const [textoEdicion, setTextoEdicion] = useState('')
+  const [edicionEnviando, setEdicionEnviando] = useState(false)
+  const [erroresEdicion, setErroresEdicion] = useState({})
   // paginación del feed: nextCursor = id del último post recibido (null = no hay más)
   const [nextCursor, setNextCursor] = useState(null)
   const [cargandoMas, setCargandoMas] = useState(false)
@@ -500,6 +520,104 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
     )
   }
 
+  // eliminar: solo el autor y solo dentro de los 5 min de createdAt.
+  // se calcula al renderizar — el tick de 60s oculta el botón al vencer
+  // y el backend igual rechaza con 403 si se pasó
+  function puedeEliminar(autorId, createdAt) {
+    if (!createdAt || autorId !== usuario?.id) return false
+    const fecha = new Date(createdAt).getTime()
+    return !Number.isNaN(fecha) && Date.now() - fecha < VENTANA_ELIMINAR
+  }
+
+  function quitarComentarioDeLista(postId, comentarioId) {
+    setPublicaciones((actuales) =>
+      actuales.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              commentsCount: Math.max(0, (p.commentsCount ?? 1) - 1),
+              comments: (p.comments || []).filter(
+                (c) => c.id !== comentarioId,
+              ),
+            }
+          : p,
+      ),
+    )
+  }
+
+  function pedirEliminarPost(postId) {
+    setErrorAccion('')
+    setConfirmacion({ tipo: 'post', postId })
+  }
+
+  function pedirEliminarComentario(postId, comentarioId) {
+    setErrorAccion('')
+    setConfirmacion({ tipo: 'comentario', postId, comentarioId })
+  }
+
+  async function confirmarEliminacion() {
+    if (!confirmacion || accionEnviando) return
+    setAccionEnviando(true)
+    setErrorAccion('')
+    try {
+      if (confirmacion.tipo === 'post') {
+        await eliminarPublicacion(confirmacion.postId)
+        setPublicaciones((actuales) =>
+          actuales.filter((p) => p.id !== confirmacion.postId),
+        )
+      } else {
+        await eliminarComentario(confirmacion.comentarioId)
+        quitarComentarioDeLista(
+          confirmacion.postId,
+          confirmacion.comentarioId,
+        )
+      }
+      setConfirmacion(null)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      // el error del backend se muestra tal cual dentro del modal
+      setErrorAccion(e.message)
+    } finally {
+      setAccionEnviando(false)
+    }
+  }
+
+  // editar comentario propio: sin límite de tiempo
+  function empezarEdicion(comentario) {
+    setEditandoComentario(comentario.id)
+    setTextoEdicion(comentario.content ?? '')
+    setErroresEdicion((a) => ({ ...a, [comentario.id]: '' }))
+  }
+
+  function cancelarEdicion() {
+    setEditandoComentario(null)
+    setTextoEdicion('')
+  }
+
+  async function guardarEdicion(postId, comentarioId) {
+    const contenido = textoEdicion.trim()
+    if (!contenido || edicionEnviando) return
+    setEdicionEnviando(true)
+    try {
+      const actualizado = await editarComentario(comentarioId, contenido)
+      actualizarComentario(postId, comentarioId, {
+        content: actualizado?.content ?? contenido,
+      })
+      cancelarEdicion()
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErroresEdicion((a) => ({ ...a, [comentarioId]: e.message }))
+    } finally {
+      setEdicionEnviando(false)
+    }
+  }
+
   // clic en un emoji de un comentario: mismo tipo → la quita; otro tipo →
   // cambia; sin reacción → la crea (misma lógica que las reacciones a posts)
   async function reaccionarComentario(postId, comentarioId, tipo) {
@@ -682,18 +800,26 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
       })
 
       setPublicaciones((actuales) =>
-        actuales.map((publicacion) =>
-          publicacion.id === postId
-            ? {
-                ...publicacion,
-                commentsCount: (publicacion.commentsCount ?? 0) + 1,
-                comments: [
-                  { reactions: {}, miReaccion: null, ...comentarioCreado },
-                  ...(publicacion.comments || []),
-                ],
-              }
-            : publicacion,
-        ),
+        actuales.map((publicacion) => {
+          if (publicacion.id !== postId) return publicacion
+          // el comentario pudo llegar antes por el socket (misma id):
+          // si ya está en la lista no se duplica ni se sube el contador
+          if (
+            (publicacion.comments || []).some(
+              (c) => c.id === comentarioCreado.id,
+            )
+          ) {
+            return publicacion
+          }
+          return {
+            ...publicacion,
+            commentsCount: (publicacion.commentsCount ?? 0) + 1,
+            comments: [
+              { reactions: {}, miReaccion: null, ...comentarioCreado },
+              ...(publicacion.comments || []),
+            ],
+          }
+        }),
       )
       setContenidosComentario((actuales) => ({ ...actuales, [postId]: '' }))
       setMensajesComentario((actuales) => ({
@@ -855,6 +981,36 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                   </div>
                   {/* en "mis publicaciones" todo viene del mural global
                       (wall siempre null): no hace falta badge de origen */}
+
+                  {/* eliminar post propio: solo dentro de la ventana
+                      de 5 minutos desde su creación */}
+                  {puedeEliminar(
+                    publicacion.author?.id,
+                    publicacion.createdAt,
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => pedirEliminarPost(publicacion.id)}
+                      title="Eliminar publicación"
+                      aria-label="Eliminar publicación"
+                      className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={1.8}
+                        stroke="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
+                        />
+                      </svg>
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-5">
@@ -993,6 +1149,10 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                       {comentarios.slice(0, visiblesComentarios).map((comentario) => {
                         const nombreComentario =
                           comentario.author?.name || 'Anónimo'
+                        const esMioComentario =
+                          comentario.author?.id === usuario?.id
+                        const enEdicion =
+                          editandoComentario === comentario.id
 
                         return (
                           <li
@@ -1003,14 +1163,66 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                               {inicialAutor(nombreComentario)}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="inline-block max-w-full rounded-2xl bg-neutral-100 px-4 py-2.5">
-                                <p className="text-xs font-semibold text-cft-carbon">
-                                  {nombreComentario}
-                                </p>
-                                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-neutral-700">
-                                  {comentario.content}
-                                </p>
-                              </div>
+                              {enEdicion ? (
+                                /* edición de comentario propio: el
+                                   textarea reemplaza la burbuja */
+                                <div className="w-full">
+                                  <textarea
+                                    value={textoEdicion}
+                                    onChange={(e) =>
+                                      setTextoEdicion(e.target.value)
+                                    }
+                                    rows={2}
+                                    maxLength={500}
+                                    autoFocus
+                                    className="w-full resize-none rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-sm leading-5 text-neutral-700 outline-none transition-colors focus:border-cft-naranja focus:bg-white focus:ring-2 focus:ring-cft-naranja/20"
+                                  />
+                                  <div className="mt-1.5 flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        edicionEnviando ||
+                                        !textoEdicion.trim()
+                                      }
+                                      onClick={() =>
+                                        guardarEdicion(
+                                          publicacion.id,
+                                          comentario.id,
+                                        )
+                                      }
+                                      className="rounded-full bg-cft-naranja px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-cft-coral disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {edicionEnviando
+                                        ? 'Guardando…'
+                                        : 'Guardar'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={cancelarEdicion}
+                                      className="rounded-full bg-neutral-100 px-3.5 py-1.5 text-xs font-semibold text-neutral-600 transition-colors hover:bg-neutral-200"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                  {erroresEdicion[comentario.id] && (
+                                    <p
+                                      role="alert"
+                                      className="mt-1 text-xs text-red-600"
+                                    >
+                                      {erroresEdicion[comentario.id]}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="inline-block max-w-full rounded-2xl bg-neutral-100 px-4 py-2.5">
+                                  <p className="text-xs font-semibold text-cft-carbon">
+                                    {nombreComentario}
+                                  </p>
+                                  <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5 text-neutral-700">
+                                    {comentario.content}
+                                  </p>
+                                </div>
+                              )}
                               {/* reacciones del comentario: mismos emojis
                                   que los posts pero más compactas, bajo la
                                   burbuja como en Facebook/Instagram */}
@@ -1021,6 +1233,39 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
                                 >
                                   {fechaPublicacion(comentario.createdAt)}
                                 </time>
+                                {/* acciones del comentario propio, como los
+                                    links de Facebook: editar siempre;
+                                    eliminar solo dentro de la ventana */}
+                                {esMioComentario && !enEdicion && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        empezarEdicion(comentario)
+                                      }
+                                      className="text-xs font-medium text-neutral-400 transition-colors hover:text-cft-naranja"
+                                    >
+                                      Editar
+                                    </button>
+                                    {puedeEliminar(
+                                      comentario.author?.id,
+                                      comentario.createdAt,
+                                    ) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          pedirEliminarComentario(
+                                            publicacion.id,
+                                            comentario.id,
+                                          )
+                                        }
+                                        className="text-xs font-medium text-neutral-400 transition-colors hover:text-red-600"
+                                      >
+                                        Eliminar
+                                      </button>
+                                    )}
+                                  </>
+                                )}
                                 <div
                                   className="flex flex-wrap items-center"
                                   role="group"
@@ -1249,6 +1494,28 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
             </form>
           </div>
         </div>
+      )}
+
+      {/* confirmación antes de eliminar post o comentario propio;
+          el error del backend se muestra tal cual dentro del modal */}
+      {confirmacion && (
+        <ModalConfirmar
+          titulo={
+            confirmacion.tipo === 'post'
+              ? 'Eliminar publicación'
+              : 'Eliminar comentario'
+          }
+          mensaje={
+            confirmacion.tipo === 'post'
+              ? 'Se eliminará esta publicación junto con sus comentarios y reacciones. Esta acción no se puede deshacer.'
+              : 'Se eliminará este comentario. Esta acción no se puede deshacer.'
+          }
+          textoConfirmar="Eliminar"
+          enviando={accionEnviando}
+          error={errorAccion}
+          alCancelar={() => setConfirmacion(null)}
+          alConfirmar={confirmarEliminacion}
+        />
       )}
     </div>
   )

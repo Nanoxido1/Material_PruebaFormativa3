@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { crearMuro, obtenerMisMuros, unirseAMuro } from '../services/mural'
+import ModalConfirmar from '../components/ModalConfirmar'
+import {
+  crearMuro,
+  mostrarMuro,
+  obtenerMisMuros,
+  ocultarMuro,
+  salirDeMuro,
+  unirseAMuro,
+} from '../services/mural'
 import Publicaciones from './Publicaciones'
 
 // owner y members pueden venir como ids (lista) u objetos {id,name}
@@ -38,32 +46,64 @@ const inputClass =
 const botonPrimarioClass =
   'shrink-0 rounded-full bg-gradient-to-r from-cft-naranja to-cft-coral px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60'
 
-// filtro de la vista "Mis muros": todos (por defecto), solo creados
-// por mí o solo a los que me uní
+// filtro de la vista "Mis muros": todos (por defecto), activos,
+// archivados u "a los que me uní" — estilo secciones de NotebookLM
 const FILTROS_MURO = [
   { id: 'todos', nombre: 'Todos' },
-  { id: 'creados', nombre: 'Creados por mí' },
+  { id: 'creados', nombre: 'Activos' },
+  { id: 'archivados', nombre: 'Archivados' },
   { id: 'unidos', nombre: 'A los que me uní' },
 ]
 
-// tarjeta de un muro estilo "grupo de estudio": cabecera en durazno
-// suave con icono de libro, metadatos con iconos y el código de
-// invitación presentado como en una pizarra de clase
-function TarjetaMuro({ muro, copiado, alCopiar }) {
+// tarjeta de un muro estilo "cuaderno" (NotebookLM): cabecera en
+// durazno suave con icono, metadatos con iconos, código de invitación
+// tipo pizarra y una acción según la variante:
+//   'activo'    → botón icono para archivar (muro mío visible)
+//   'archivado' → gris/caja con botón "Restaurar" (muro mío oculto)
+//   'unido'     → botón icono para salir (muro de otro)
+function TarjetaMuro({
+  muro,
+  copiado,
+  alCopiar,
+  variante = 'activo',
+  enviandoAccion,
+  alAccion,
+}) {
   const miembros = muro.members?.length ?? 0
   const dueno = nombreDe(muro.owner)
   const fecha = fechaCreacion(muro.createdAt)
   const estaCopiado = copiado === muro.inviteCode
+  const archivado = variante === 'archivado'
+
+  // los botones viven dentro del Link: evitan que el clic navegue
+  function evitarNavegacion(e) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
 
   return (
     <Link
       to={`/mi-mural/${muro.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-cft-durazno hover:shadow-lg"
+      className={`group flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg ${
+        archivado
+          ? 'opacity-80 hover:border-neutral-300'
+          : 'hover:border-cft-durazno'
+      }`}
     >
-      {/* cabecera en durazno claro: el naranja queda solo como acento,
-          sin el bloque sólido que se veía tosco */}
-      <div className="flex items-center gap-3.5 bg-gradient-to-br from-cft-durazno/60 via-orange-50 to-white px-5 py-4">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-cft-naranja shadow-sm ring-1 ring-cft-durazno/50">
+      <div
+        className={`flex items-center gap-3.5 px-5 py-4 ${
+          archivado
+            ? 'bg-neutral-100'
+            : 'bg-gradient-to-br from-cft-durazno/60 via-orange-50 to-white'
+        }`}
+      >
+        <span
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ring-1 ${
+            archivado
+              ? 'bg-white text-neutral-400 ring-neutral-200'
+              : 'bg-white text-cft-naranja ring-cft-durazno/50'
+          }`}
+        >
           <svg
             className="h-6 w-6"
             fill="none"
@@ -72,25 +112,49 @@ function TarjetaMuro({ muro, copiado, alCopiar }) {
             stroke="currentColor"
             aria-hidden="true"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"
-            />
+            {archivado ? (
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"
+              />
+            ) : (
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"
+              />
+            )}
           </svg>
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-cft-naranja/90">
-            Muro de estudio
+          <p
+            className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${
+              archivado ? 'text-neutral-400' : 'text-cft-naranja/90'
+            }`}
+          >
+            {archivado ? 'Muro archivado' : 'Muro de estudio'}
           </p>
           <h3 className="truncate text-base font-bold leading-snug text-cft-carbon transition-colors group-hover:text-cft-naranja">
             {muro.name}
           </h3>
         </div>
-        {muro.hidden && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-neutral-800/80 px-2.5 py-1 text-[11px] font-medium text-white">
+
+        {/* acción según variante: archivar / restaurar / salir */}
+        {variante === 'activo' && (
+          <button
+            type="button"
+            title="Archivar muro"
+            aria-label={`Archivar ${muro.name}`}
+            disabled={enviandoAccion}
+            onClick={(e) => {
+              evitarNavegacion(e)
+              alAccion?.(muro)
+            }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-neutral-400 shadow-sm ring-1 ring-neutral-200 transition-colors hover:bg-neutral-800/5 hover:text-cft-carbon disabled:cursor-not-allowed disabled:opacity-60"
+          >
             <svg
-              className="h-3 w-3"
+              className="h-4 w-4"
               fill="none"
               viewBox="0 0 24 24"
               strokeWidth={1.8}
@@ -100,11 +164,65 @@ function TarjetaMuro({ muro, copiado, alCopiar }) {
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
+                d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"
               />
             </svg>
-            Oculto
-          </span>
+          </button>
+        )}
+        {variante === 'archivado' && (
+          <button
+            type="button"
+            disabled={enviandoAccion}
+            onClick={(e) => {
+              evitarNavegacion(e)
+              alAccion?.(muro)
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cft-naranja px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-cft-coral disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={2}
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3"
+              />
+            </svg>
+            Restaurar
+          </button>
+        )}
+        {variante === 'unido' && (
+          <button
+            type="button"
+            title="Salir del muro"
+            aria-label={`Salir de ${muro.name}`}
+            disabled={enviandoAccion}
+            onClick={(e) => {
+              evitarNavegacion(e)
+              alAccion?.(muro)
+            }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-neutral-400 shadow-sm ring-1 ring-neutral-200 transition-colors hover:bg-red-50 hover:text-red-600 hover:ring-red-200 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <svg
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.8}
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+              />
+            </svg>
+          </button>
         )}
       </div>
 
@@ -254,11 +372,18 @@ function MiMural({ usuario, alExpirarSesion }) {
   const navegar = useNavigate()
   const [vista, setVista] = useState('muros') // 'muros' | 'publicaciones'
   const [filtroMuros, setFiltroMuros] = useState('todos')
-  const [murosPropios, setMurosPropios] = useState([])
+  const [murosActivos, setMurosActivos] = useState([])
+  const [murosArchivados, setMurosArchivados] = useState([])
   const [murosUnidos, setMurosUnidos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [intento, setIntento] = useState(0)
+
+  // acciones de administración de muros: archivar / restaurar / salir
+  // { tipo: 'archivar'|'salir', muro } → restaurar va directo
+  const [confirmacion, setConfirmacion] = useState(null)
+  const [accionEnviando, setAccionEnviando] = useState(false)
+  const [errorAccion, setErrorAccion] = useState('')
 
   // formulario "unirse con código"
   const [codigoUnion, setCodigoUnion] = useState('')
@@ -282,7 +407,13 @@ function MiMural({ usuario, alExpirarSesion }) {
       try {
         const datos = await obtenerMisMuros()
         if (!activa) return
-        setMurosPropios(datos.owned || [])
+        // la API nueva separa { owned, archived, joined }; la antigua
+        // metía los ocultos en owned → se separan por `hidden` igual
+        const propios = datos.owned || []
+        setMurosActivos(propios.filter((m) => !m.hidden))
+        setMurosArchivados(
+          datos.archived ?? propios.filter((m) => m.hidden),
+        )
         setMurosUnidos(datos.joined || [])
       } catch (e) {
         if (!activa) return
@@ -377,7 +508,7 @@ function MiMural({ usuario, alExpirarSesion }) {
       // éxito: el modal pasa a mostrar el código para compartir y la
       // lista se refresca para que aparezca en "Creados por mí"
       setMuroCreado(muro)
-      setMurosPropios((actuales) => [muro, ...actuales])
+      setMurosActivos((actuales) => [muro, ...actuales])
     } catch (err) {
       if (err.status === 401) {
         alExpirarSesion?.()
@@ -389,10 +520,72 @@ function MiMural({ usuario, alExpirarSesion }) {
     }
   }
 
-  const sinMuros = murosPropios.length === 0 && murosUnidos.length === 0
+  // mueve un muro entre listas tras archivar/restaurar y sale de
+  // "unidos" tras salir — sin recargar la página
+  function moverA(muro, origen, destino) {
+    origen((actuales) => actuales.filter((m) => m.id !== muro.id))
+    destino((actuales) => [muro, ...actuales])
+  }
+
+  // archivar (ocultar) o salir del muro: van con confirmación previa
+  async function confirmarAccionMuro() {
+    if (!confirmacion || accionEnviando) return
+    setAccionEnviando(true)
+    setErrorAccion('')
+    try {
+      if (confirmacion.tipo === 'archivar') {
+        await ocultarMuro(confirmacion.muro.id)
+        moverA(
+          { ...confirmacion.muro, hidden: true },
+          setMurosActivos,
+          setMurosArchivados,
+        )
+      } else {
+        await salirDeMuro(confirmacion.muro.id)
+        setMurosUnidos((actuales) =>
+          actuales.filter((m) => m.id !== confirmacion.muro.id),
+        )
+      }
+      setConfirmacion(null)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErrorAccion(e.message)
+    } finally {
+      setAccionEnviando(false)
+    }
+  }
+
+  // restaurar un muro archivado: acción directa, sin confirmación
+  async function restaurar(muro) {
+    if (accionEnviando) return
+    setAccionEnviando(true)
+    setErrorAccion('')
+    try {
+      await mostrarMuro(muro.id)
+      moverA({ ...muro, hidden: false }, setMurosArchivados, setMurosActivos)
+    } catch (e) {
+      if (e.status === 401) {
+        alExpirarSesion?.()
+        return
+      }
+      setErrorAccion(e.message)
+    } finally {
+      setAccionEnviando(false)
+    }
+  }
+
+  const sinMuros =
+    murosActivos.length === 0 &&
+    murosArchivados.length === 0 &&
+    murosUnidos.length === 0
   // qué grupos se ven según el filtro elegido
-  const mostrarCreados = filtroMuros !== 'unidos'
-  const mostrarUnidos = filtroMuros !== 'creados'
+  const mostrarCreados = filtroMuros === 'todos' || filtroMuros === 'creados'
+  const mostrarArchivados =
+    filtroMuros === 'todos' || filtroMuros === 'archivados'
+  const mostrarUnidos = filtroMuros === 'todos' || filtroMuros === 'unidos'
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -576,10 +769,14 @@ function MiMural({ usuario, alExpirarSesion }) {
               {FILTROS_MURO.map((filtro) => {
                 const total =
                   filtro.id === 'creados'
-                    ? murosPropios.length
-                    : filtro.id === 'unidos'
-                      ? murosUnidos.length
-                      : murosPropios.length + murosUnidos.length
+                    ? murosActivos.length
+                    : filtro.id === 'archivados'
+                      ? murosArchivados.length
+                      : filtro.id === 'unidos'
+                        ? murosUnidos.length
+                        : murosActivos.length +
+                          murosArchivados.length +
+                          murosUnidos.length
                 const activo = filtroMuros === filtro.id
 
                 return (
@@ -611,30 +808,82 @@ function MiMural({ usuario, alExpirarSesion }) {
           </div>
         )}
 
-        {!cargando && !error && mostrarCreados && murosPropios.length > 0 && (
-          <section aria-label="Muros creados por ti">
+        {errorAccion && !confirmacion && (
+          <p role="alert" className="text-sm text-red-600">
+            {errorAccion}
+          </p>
+        )}
+
+        {/* tres grupos estilo NotebookLM: cada sección con su encabezado,
+            su grilla de "cuadernos" y su propio estado vacío */}
+        {!cargando && !error && mostrarCreados && (
+          <section aria-label="Muros activos creados por ti">
             {filtroMuros === 'todos' && (
               <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-cft-carbon">
                 Creados por mí
                 <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-medium text-neutral-600">
-                  {murosPropios.length}
+                  {murosActivos.length}
                 </span>
               </h3>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {murosPropios.map((muro) => (
-                <TarjetaMuro
-                  key={muro.id}
-                  muro={muro}
-                  copiado={copiado}
-                  alCopiar={setCopiado}
-                />
-              ))}
-            </div>
+            {murosActivos.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-6 text-center text-sm text-neutral-500">
+                Aún no creaste muros
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {murosActivos.map((muro) => (
+                  <TarjetaMuro
+                    key={muro.id}
+                    muro={muro}
+                    copiado={copiado}
+                    alCopiar={setCopiado}
+                    variante="activo"
+                    enviandoAccion={accionEnviando}
+                    alAccion={(m) => {
+                      setErrorAccion('')
+                      setConfirmacion({ tipo: 'archivar', muro: m })
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         )}
 
-        {!cargando && !error && mostrarUnidos && murosUnidos.length > 0 && (
+        {!cargando && !error && mostrarArchivados && (
+          <section aria-label="Muros archivados">
+            {filtroMuros === 'todos' && (
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-cft-carbon">
+                Archivados
+                <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-medium text-neutral-600">
+                  {murosArchivados.length}
+                </span>
+              </h3>
+            )}
+            {murosArchivados.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-6 text-center text-sm text-neutral-500">
+                No tienes muros archivados
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {murosArchivados.map((muro) => (
+                  <TarjetaMuro
+                    key={muro.id}
+                    muro={muro}
+                    copiado={copiado}
+                    alCopiar={setCopiado}
+                    variante="archivado"
+                    enviandoAccion={accionEnviando}
+                    alAccion={restaurar}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {!cargando && !error && mostrarUnidos && (
           <section aria-label="Muros a los que te uniste">
             {filtroMuros === 'todos' && (
               <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-cft-carbon">
@@ -644,32 +893,30 @@ function MiMural({ usuario, alExpirarSesion }) {
                 </span>
               </h3>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {murosUnidos.map((muro) => (
-                <TarjetaMuro
-                  key={muro.id}
-                  muro={muro}
-                  copiado={copiado}
-                  alCopiar={setCopiado}
-                />
-              ))}
-            </div>
+            {murosUnidos.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-6 text-center text-sm text-neutral-500">
+                No te has unido a ningún muro
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {murosUnidos.map((muro) => (
+                  <TarjetaMuro
+                    key={muro.id}
+                    muro={muro}
+                    copiado={copiado}
+                    alCopiar={setCopiado}
+                    variante="unido"
+                    enviandoAccion={accionEnviando}
+                    alAccion={(m) => {
+                      setErrorAccion('')
+                      setConfirmacion({ tipo: 'salir', muro: m })
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         )}
-
-        {/* vacío por filtro: el grupo elegido no tiene muros aunque
-            el usuario sí tenga otros */}
-        {!cargando &&
-          !error &&
-          !sinMuros &&
-          ((filtroMuros === 'creados' && murosPropios.length === 0) ||
-            (filtroMuros === 'unidos' && murosUnidos.length === 0)) && (
-            <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-8 text-center text-sm text-neutral-500">
-              {filtroMuros === 'creados'
-                ? 'Aún no has creado ningún muro.'
-                : 'Aún no te has unido a ningún muro.'}
-            </p>
-          )}
       </div>
 
       {/* mis publicaciones: todos los posts que escribí en el mural
@@ -843,6 +1090,30 @@ function MiMural({ usuario, alExpirarSesion }) {
             )}
           </div>
         </div>
+      )}
+
+      {/* confirmación para archivar un muro o salir de uno unido;
+          el error del backend se muestra tal cual dentro del modal */}
+      {confirmacion && (
+        <ModalConfirmar
+          titulo={
+            confirmacion.tipo === 'archivar'
+              ? 'Archivar muro'
+              : 'Salir del muro'
+          }
+          mensaje={
+            confirmacion.tipo === 'archivar'
+              ? `"${confirmacion.muro.name}" dejará de ser visible para los miembros. Podrás restaurarlo cuando quieras desde Archivados.`
+              : `Perderás el acceso a "${confirmacion.muro.name}" y no podrás volver a entrar sin el código de invitación.`
+          }
+          textoConfirmar={
+            confirmacion.tipo === 'archivar' ? 'Archivar' : 'Salir del muro'
+          }
+          enviando={accionEnviando}
+          error={errorAccion}
+          alCancelar={() => setConfirmacion(null)}
+          alConfirmar={confirmarAccionMuro}
+        />
       )}
     </div>
   )

@@ -174,7 +174,10 @@ function App() {
                 <Mural usuario={usuario} alExpirarSesion={salir} />
               }
             />
-            <Route path="/mis-companeros" element={<MisCompaneros />} />
+            <Route
+              path="/mis-companeros"
+              element={<MisCompaneros alExpirarSesion={salir} />}
+            />
             <Route
               path="/publicaciones"
               element={<Navigate to="/" replace />}

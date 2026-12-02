@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { API_URL } from '../services/api'
 import { iniciarSesion, registrarUsuario } from '../services/usuario'
 
 const logoCft = `${import.meta.env.BASE_URL}logo_cft.svg`
@@ -7,6 +8,9 @@ const inputClass =
   'w-full rounded-xl border border-neutral-300 bg-neutral-50 px-3.5 py-2.5 text-sm text-cft-carbon outline-none transition-colors placeholder:text-neutral-400 focus:border-cft-naranja focus:bg-white focus:ring-2 focus:ring-cft-naranja/20'
 
 const labelClass = 'mb-1.5 block text-sm font-medium text-neutral-700'
+
+const MENSAJE_DESPERTANDO =
+  'El servidor está despertando, puede tardar hasta 1 minuto…'
 
 // Pantalla de acceso: solo se puede entrar a la app iniciando sesión o registrándose
 function Acceso({ alEntrar }) {
@@ -22,6 +26,13 @@ function Acceso({ alEntrar }) {
   const [feedback, setFeedback] = useState('')
   const [enviando, setEnviando] = useState(false)
 
+  // el backend en Render (free) duerme tras ~15 min: al montar la pantalla
+  // disparamos un ping sin esperarlo para que despierte mientras el
+  // usuario escribe sus credenciales
+  useEffect(() => {
+    fetch(`${API_URL}/health`).catch(() => {})
+  }, [])
+
   function cambiarVista(nuevaVista) {
     setFeedback('')
     setVista(nuevaVista)
@@ -32,12 +43,17 @@ function Acceso({ alEntrar }) {
     setFeedback('')
     setEnviando(true)
 
+    // si la request tarda más de ~15s el servidor sigue dormido:
+    // avisamos para que el usuario no abandone la pantalla
+    const avisoLento = setTimeout(() => setFeedback(MENSAJE_DESPERTANDO), 15000)
+
     try {
       const datos = await iniciarSesion({ email, password })
       alEntrar(datos)
     } catch (error) {
       setFeedback(error.message)
     } finally {
+      clearTimeout(avisoLento)
       setEnviando(false)
     }
   }
@@ -46,6 +62,8 @@ function Acceso({ alEntrar }) {
     e.preventDefault()
     setFeedback('')
     setEnviando(true)
+
+    const avisoLento = setTimeout(() => setFeedback(MENSAJE_DESPERTANDO), 15000)
 
     try {
       const datos = await registrarUsuario({
@@ -59,6 +77,7 @@ function Acceso({ alEntrar }) {
     } catch (error) {
       setFeedback(error.message)
     } finally {
+      clearTimeout(avisoLento)
       setEnviando(false)
     }
   }
