@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ModalConfirmar from '../components/ModalConfirmar'
+import ModalInformativo from '../components/ModalInformativo'
 import PanelTemas from '../components/PanelTemas'
 import {
   mostrarMuro,
@@ -217,6 +218,30 @@ function Mural({ usuario, alExpirarSesion }) {
 
       {!cargando && !error && muro && (
         <>
+          <ModalInformativo
+            key={`micompanero:muro-privado:${usuario?.id}:${muro.id}`}
+            storageKey={`micompanero:muro-privado:${usuario?.id}:${muro.id}`}
+            titulo={`¡Bienvenido a ${muro.name}!`}
+            descripcion="Este espacio privado te permite estudiar y coordinarte con los miembros del muro."
+            funcionalidades={[
+              {
+                emoji: '📝',
+                texto: 'Publica contenido, comenta y reacciona a las publicaciones del muro.',
+              },
+              {
+                emoji: '🔑',
+                texto: 'Comparte el código de invitación y revisa quiénes son sus miembros.',
+              },
+              {
+                emoji: '📚',
+                texto: 'Organiza materiales por temas, agrega enlaces y archivos, y abre o descarga los recursos.',
+              },
+              {
+                emoji: '👑',
+                texto: 'Como dueño puedes administrar miembros y visibilidad; los miembros pueden salir. El dueño también puede habilitar la gestión de materiales para el grupo.',
+              },
+            ]}
+          />
           {/* cabecera estilo "grupo de estudio": banda en durazno suave,
               metadatos con iconos, miembros y panel de invitación */}
           <section className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm">

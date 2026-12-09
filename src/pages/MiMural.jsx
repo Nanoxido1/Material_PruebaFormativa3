@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import ModalConfirmar from '../components/ModalConfirmar'
+import ModalInformativo from '../components/ModalInformativo'
 import {
   crearMuro,
   mostrarMuro,
@@ -589,6 +590,26 @@ function MiMural({ usuario, alExpirarSesion }) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      <ModalInformativo
+        key={`micompanero:mi-mural:${usuario?.id}`}
+        storageKey={`micompanero:mi-mural:${usuario?.id}`}
+        titulo="Tu espacio Mi mural"
+        descripcion="Crea espacios privados para organizarte y colaborar con tu sección o grupo."
+        funcionalidades={[
+          {
+            emoji: '🏡',
+            texto: 'Crea muros privados y comparte su código para invitar; también puedes unirte con el código de un compañero.',
+          },
+          {
+            emoji: '🗂️',
+            texto: 'Filtra tus muros activos, archivados y aquellos a los que te uniste; puedes archivar, restaurar o salir de un muro.',
+          },
+          {
+            emoji: '📣',
+            texto: 'En “Publicaciones públicas” consulta lo que has compartido en el mural general.',
+          },
+        ]}
+      />
       <header className="border-b border-neutral-200 pb-5">
         <p className="text-sm font-semibold tracking-wide text-cft-naranja uppercase">
           Espacios privados

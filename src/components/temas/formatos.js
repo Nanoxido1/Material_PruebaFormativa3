@@ -1,18 +1,23 @@
 // helpers de formato para el panel de temas
 
-// "128 KB", "3,4 MB" — null/undefined → cadena vacía
+// "128 KB", "3,4 MB" — tamaños ausentes o inválidos → guion
 export function tamanoLegible(bytes) {
-  if (bytes == null || Number.isNaN(bytes)) return ''
-  if (bytes < 1024) return `${bytes} B`
+  if (bytes == null || (typeof bytes === 'string' && !bytes.trim())) return '—'
+  const numero = Number(bytes)
+  if (!Number.isFinite(numero) || numero < 0) return '—'
+  if (numero < 1024) return `${numero} B`
+
   const unidades = ['KB', 'MB', 'GB']
-  let valor = bytes / 1024
+  let valor = numero / 1024
   let i = 0
   while (valor >= 1024 && i < unidades.length - 1) {
     valor /= 1024
     i++
   }
-  const redondeado = valor >= 100 ? Math.round(valor) : valor.toFixed(1)
-  return `${redondeado.replace('.', ',')} ${unidades[i]}`
+  const redondeado = valor >= 100 ? Math.round(valor) : Number(valor.toFixed(1))
+  return `${redondeado.toLocaleString('es-CL', {
+    maximumFractionDigits: 1,
+  })} ${unidades[i]}`
 }
 
 function mismaFecha(a, b) {

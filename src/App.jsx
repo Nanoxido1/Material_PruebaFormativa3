@@ -159,7 +159,11 @@ function App() {
             <Route
               path="/"
               element={
-                <Publicaciones usuario={usuario} alExpirarSesion={salir} />
+                <Publicaciones
+                  usuario={usuario}
+                  alExpirarSesion={salir}
+                  mostrarBienvenida
+                />
               }
             />
             <Route

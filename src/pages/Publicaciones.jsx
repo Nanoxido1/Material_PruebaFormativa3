@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import ModalConfirmar from '../components/ModalConfirmar'
+import ModalInformativo from '../components/ModalInformativo'
 import { usePostStream } from '../hooks/usePostStream'
 import {
   crearComentario,
@@ -139,7 +140,13 @@ async function conMisPublicacionesEnriquecidos(posts, usuarioId) {
 // - muro={wall}        → posts de ese muro privado (página de detalle)
 // - misPublicaciones   → solo los posts públicos que YO escribí
 //                        (posts/mine devuelve wall siempre null)
-function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
+function Publicaciones({
+  usuario,
+  alExpirarSesion,
+  muro,
+  misPublicaciones,
+  mostrarBienvenida = false,
+}) {
   const [publicaciones, setPublicaciones] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
@@ -835,6 +842,28 @@ function Publicaciones({ usuario, alExpirarSesion, muro, misPublicaciones }) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      {mostrarBienvenida && (
+        <ModalInformativo
+          key={`micompanero:bienvenida:${usuario?.id}`}
+          storageKey={`micompanero:bienvenida:${usuario?.id}`}
+          titulo="¡Te damos la bienvenida a MiCompañero!"
+          descripcion="Un espacio de tu CFT para aprender en comunidad, compartir ideas y apoyarse entre compañeros."
+          funcionalidades={[
+            {
+              emoji: '📝',
+              texto: 'Publica preguntas, ideas y recursos de estudio en el mural de la clase.',
+            },
+            {
+              emoji: '💬',
+              texto: 'Comenta y reacciona para conversar y colaborar con tus compañeros.',
+            },
+            {
+              emoji: '🌱',
+              texto: 'Encuentra apoyo, comparte lo que sabes y aprende en conjunto.',
+            },
+          ]}
+        />
+      )}
       {/* el encabezado propio solo aparece en el mural global; dentro de un
           muro o de "mis publicaciones" la página contenedora pone el suyo */}
       {!muro && !misPublicaciones && (
