@@ -39,6 +39,11 @@ export async function apiFetch(ruta, opciones = {}, mensajeError = 'Ocurrió un 
     // (sesión expirada) y los errores de negocio (409, 404, etc.)
     const error = new Error(datos.error || mensajeError)
     error.status = respuesta.status
+    // el cuerpo completo queda disponible para errores de negocio que
+    // traen datos extra (ej. 409 de manage incluye memberEditUntil, y los
+    // 429 de cuota incluyen reason/resetsAt); Retry-After llega por header
+    error.datos = datos
+    error.retryAfter = respuesta.headers.get('Retry-After')
     throw error
   }
 

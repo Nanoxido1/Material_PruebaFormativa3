@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import ModalConfirmar from '../components/ModalConfirmar'
+import PanelTemas from '../components/PanelTemas'
 import {
   mostrarMuro,
   obtenerMuro,
@@ -60,6 +61,9 @@ function Mural({ usuario, alExpirarSesion }) {
   const [errorAccion, setErrorAccion] = useState('')
   // { tipo: 'salir' } o { tipo: 'quitar', miembro: {id, name} }
   const [confirmacion, setConfirmacion] = useState(null)
+  // si el panel de temas está abierto en desktop se le reserva el
+  // margen derecho; cerrado, el contenido vuelve al ancho normal
+  const [temasAbierto, setTemasAbierto] = useState(true)
 
   useEffect(() => {
     let activa = true
@@ -148,7 +152,11 @@ function Mural({ usuario, alExpirarSesion }) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div
+      className={`mx-auto max-w-3xl space-y-6 ${
+        temasAbierto ? 'lg:mr-[396px]' : ''
+      }`}
+    >
       <Link
         to="/mi-mural"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-500 transition-colors hover:text-cft-naranja"
@@ -547,6 +555,19 @@ function Mural({ usuario, alExpirarSesion }) {
             usuario={usuario}
             alExpirarSesion={alExpirarSesion}
             muro={muro}
+          />
+
+          {/* materiales del muro: bottom-sheet con FAB en móvil,
+              panel lateral fijo en desktop */}
+          <PanelTemas
+            muro={muro}
+            usuario={usuario}
+            esDueno={soyDueno}
+            alExpirarSesion={alExpirarSesion}
+            alActualizarMuro={(cambios) =>
+              setMuro((m) => ({ ...m, ...cambios }))
+            }
+            alCambiarAbierto={setTemasAbierto}
           />
         </>
       )}
